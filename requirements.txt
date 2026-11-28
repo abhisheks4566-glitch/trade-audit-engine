@@ -1,0 +1,17 @@
+﻿fastapi
+uvicorn[standard]
+python-multipart
+streamlit
+requests
+pydantic
+pyyaml
+PyMuPDF
+Pillow
+reportlab
+torch
+transformers
+peft
+accelerate
+einops
+timm
+pytest

@@ -1,0 +1,15 @@
+# ICC UCP 600 Preliminary Cross-Document Audit Configuration
+tolerances:
+  weight_tolerance_pct: 2.0       # Rule R2: Max % variance allowed for Gross Weight across Invoice, BoL, Packing List
+  amount_tolerance_pct: 5.0       # Rule R7: Max % variance allowed above LC amount (UCP 600 Art. 30 standard)
+  slm_party_match_threshold: 0.75 # Rule R8: Minimum semantic similarity score (0.0 to 1.0) for party/goods match
+
+ollama:
+  base_url: "http://localhost:11434"
+  model: "qwen2.5:3b"
+  temperature: 0.0
+  timeout_seconds: 10
+
+security:
+  max_file_size_mb: 15
+  retention_days: 90
