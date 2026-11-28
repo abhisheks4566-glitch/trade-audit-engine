@@ -1,3 +1,38 @@
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+# Ensure root folder is on Python path when Streamlit Cloud runs ui/app.py
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+import uvicorn
+from backend.main import app as fastapi_app
+
+
+def _ensure_backend_running():
+    """Starts FastAPI in a background thread if port 8000 is not already listening."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if s.connect_ex(("127.0.0.1", 8000)) == 0:
+            return
+
+    def _run_api():
+        uvicorn.run(fastapi_app, host="127.0.0.1", port=8000, log_level="warning")
+
+    threading.Thread(target=_run_api, daemon=True).start()
+
+    for _ in range(30):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex(("127.0.0.1", 8000)) == 0:
+                break
+        time.sleep(1)
+
+
+_ensure_backend_running()
+
 import json
 import time
 from pathlib import Path
