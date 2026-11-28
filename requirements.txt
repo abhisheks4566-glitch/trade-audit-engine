@@ -10,7 +10,7 @@ PyMuPDF
 Pillow
 reportlab
 torch
-transformers
+transformers==4.44.2
 peft
 accelerate
 einops

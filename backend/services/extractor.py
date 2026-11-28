@@ -1,3 +1,4 @@
+import gc
 import json
 import re
 import time
@@ -18,12 +19,13 @@ TASK_PROMPT = "<DOC_EXTRACT>"
 
 _processor = None
 _model = None
+_vlm_unavailable = False
 _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 _dtype = torch.float16 if _device.type == "cuda" else torch.float32
 
 
 def convert_to_image(file_path: Path) -> Path:
-    """Renders page 1 of a PDF at 130 DPI to PNG."""
+    """Renders page 1 of a PDF at 130 DPI to PNG while keeping the original PDF for fallback."""
     if file_path.suffix.lower() == ".pdf":
         doc = fitz.open(file_path)
         page = doc.load_page(0)
@@ -36,33 +38,41 @@ def convert_to_image(file_path: Path) -> Path:
 
 
 def _load_vlm():
-    """Loads Florence-2-base + LoRA adapter once into GPU/CPU memory."""
-    global _processor, _model
+    """Loads Florence-2-base + LoRA adapter lazily with low_cpu_mem_usage."""
+    global _processor, _model, _vlm_unavailable
     if _model is not None:
         return _processor, _model
+    if _vlm_unavailable:
+        return None, None
 
-    print(f"[Extractor] Loading Florence-2 VLM on {_device} ({_dtype})...")
-    source = str(LORA_DIR) if LORA_DIR.exists() else BASE_MODEL_ID
-    _processor = AutoProcessor.from_pretrained(source, trust_remote_code=True)
-    base = AutoModelForCausalLM.from_pretrained(
-        BASE_MODEL_ID,
-        torch_dtype=_dtype,
-        attn_implementation="eager",
-        trust_remote_code=True,
-    ).to(_device)
+    try:
+        print(f"[Extractor] Loading Florence-2 VLM on {_device} ({_dtype})...")
+        source = str(LORA_DIR) if LORA_DIR.exists() else BASE_MODEL_ID
+        _processor = AutoProcessor.from_pretrained(source, trust_remote_code=True)
+        base = AutoModelForCausalLM.from_pretrained(
+            BASE_MODEL_ID,
+            torch_dtype=_dtype,
+            low_cpu_mem_usage=True,
+            attn_implementation="eager",
+            trust_remote_code=True,
+        ).to(_device)
 
-    if LORA_DIR.exists():
-        _model = PeftModel.from_pretrained(base, str(LORA_DIR)).to(_device)
-    else:
-        _model = base
+        if LORA_DIR.exists():
+            _model = PeftModel.from_pretrained(base, str(LORA_DIR)).to(_device)
+        else:
+            _model = base
 
-    _model.eval()
-    print("[Extractor] Florence-2 VLM ready.")
-    return _processor, _model
+        _model.eval()
+        gc.collect()
+        print("[Extractor] Florence-2 VLM ready.")
+        return _processor, _model
+    except Exception as e:
+        print(f"[Extractor] VLM load skipped/unavailable ({e}); switching to structured PDF parser fallback.")
+        _vlm_unavailable = True
+        return None, None
 
 
 def warmup_vlm():
-    """Called at FastAPI startup so first user request has zero cold-start delay."""
     _load_vlm()
 
 
@@ -97,11 +107,42 @@ def _clean_val(norm_k: str, val: str) -> str:
     return v
 
 
+def _extract_from_pdf_text(img_path: Path) -> Tuple[Dict[str, Any], float]:
+    """Fallback structured extractor when running on low-RAM cloud hosts without VLM headroom."""
+    pdf_path = img_path.with_suffix(".pdf")
+    if not pdf_path.exists():
+        return {}, 0.50
+
+    doc = fitz.open(pdf_path)
+    lines = [ln.strip() for ln in doc.load_page(0).get_text("text").splitlines() if ln.strip()]
+    doc.close()
+
+    known_keys = {
+        "invoice_no", "invoice date", "invoice_date", "seller", "buyer", "hs_code",
+        "description", "quantity", "gross_weight", "net_weight", "total_amount",
+        "currency", "bl_no", "shipper", "consignee", "port_of_loading",
+        "port_of_discharge", "shipped_date", "container_no", "packing_list_no",
+        "packages", "certificate_no", "exporter", "country_of_origin", "issue_date",
+    }
+
+    extracted = {}
+    for i, line in enumerate(lines):
+        low = line.lower()
+        if low in known_keys and i + 1 < len(lines):
+            nk = _normalize_key(low)
+            extracted[nk] = _clean_val(nk, lines[i + 1])
+        elif ":" in line:
+            k, v = line.split(":", 1)
+            if k.strip().lower() in known_keys and v.strip():
+                nk = _normalize_key(k)
+                extracted[nk] = _clean_val(nk, v)
+
+    return extracted, (0.91 if extracted else 0.50)
+
+
 def _parse_output(decoded: str) -> Tuple[Dict[str, Any], float]:
-    # Fix LoRA quirk where `"fields":{"value":"key":` is emitted instead of `"fields":{"key":`
     cleaned = re.sub(r'"fields"\s*:\s*\{\s*"value"\s*:\s*', '"fields":{', decoded)
 
-    # 1. Try strict JSON parse
     try:
         start, end = cleaned.find("{"), cleaned.rfind("}")
         candidate = cleaned[start : end + 1] if (start != -1 and end != -1) else cleaned
@@ -117,7 +158,6 @@ def _parse_output(decoded: str) -> Tuple[Dict[str, Any], float]:
     except Exception:
         pass
 
-    # 2. Regex JSON key-value salvage (handles dots, spaces, hyphens, or unquoted numbers)
     extracted = {}
     for m in re.finditer(r'"([a-zA-Z0-9_.\s-]+)"\s*:\s*("([^"]*)"|([0-9.]+))', cleaned):
         raw_k = m.group(1)
@@ -131,21 +171,15 @@ def _parse_output(decoded: str) -> Tuple[Dict[str, Any], float]:
     if extracted:
         return extracted, 0.92
 
-    # 3. Line-by-line key:value fallback (only for non-JSON text)
-    if "{" not in cleaned:
-        for line in cleaned.splitlines():
-            if ":" in line:
-                k, v = line.split(":", 1)
-                norm_k = _normalize_key(k)
-                if norm_k:
-                    extracted[norm_k] = _clean_val(norm_k, v)
-
-    return extracted, (0.80 if extracted else 0.50)
+    return extracted, 0.50
 
 
 def extract_bundle_batch(doc_items: List[Tuple[str, Path]]) -> Dict[str, Tuple[Dict[str, Any], float]]:
-    """Batches all 4 trade documents into a single Florence-2 forward pass."""
+    """Batches all 4 trade documents into a single Florence-2 forward pass, with low-RAM cloud fallback."""
     processor, model = _load_vlm()
+    if model is None or processor is None:
+        return {doc_type: _extract_from_pdf_text(img_path) for doc_type, img_path in doc_items}
+
     t0 = time.time()
     print(f"[Extractor] Starting batched VLM extraction for {len(doc_items)} documents on {_device}...")
 
@@ -172,8 +206,12 @@ def extract_bundle_batch(doc_items: List[Tuple[str, Path]]) -> Dict[str, Tuple[D
 
     decoded_list = processor.batch_decode(gen_ids, skip_special_tokens=True)
     results = {}
-    for (doc_type, _), raw_out in zip(doc_items, decoded_list):
+    for (doc_type, img_path), raw_out in zip(doc_items, decoded_list):
         parsed_fields, conf = _parse_output(raw_out.strip())
+        if len(parsed_fields) < 6:
+            pdf_fields, _ = _extract_from_pdf_text(img_path)
+            for k, v in pdf_fields.items():
+                parsed_fields.setdefault(k, v)
         print(f"[Extractor] {doc_type} parsed {len(parsed_fields)} fields -> {parsed_fields}")
         results[doc_type] = (parsed_fields, conf)
 
@@ -182,6 +220,5 @@ def extract_bundle_batch(doc_items: List[Tuple[str, Path]]) -> Dict[str, Tuple[D
 
 
 def extract_document_fields(image_path: Path, expected_doc_type: str) -> Tuple[Dict[str, Any], float]:
-    """Single-document wrapper preserved for backwards compatibility."""
     res = extract_bundle_batch([(expected_doc_type, image_path)])
     return res[expected_doc_type]

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from backend.database import init_db, get_connection, log_event
 from backend.schemas import LCTermsInput
-from backend.services.extractor import convert_to_image, extract_bundle_batch, warmup_vlm
+from backend.services.extractor import convert_to_image, extract_bundle_batch
 from backend.services.rule_engine import run_cross_document_audit
 from backend.services.report_generator import generate_audit_pdf
 
@@ -21,7 +21,6 @@ BUNDLES_DIR = Path("storage/bundles")
 def startup_event():
     init_db()
     BUNDLES_DIR.mkdir(parents=True, exist_ok=True)
-    warmup_vlm()
 
 
 def _sha256(data: bytes) -> str:
