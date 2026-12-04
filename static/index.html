@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Autonomous Trade Finance Document Audit Engine</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="brand" onclick="showView('view-home')" role="button" tabindex="0">
+        <span class="brand-dot"></span>
+        <span>TradeAudit</span>
+      </div>
+      <nav class="nav-steps">
+        <button id="nav-home" class="nav-link active" onclick="showView('view-home')">01. Overview</button>
+        <button id="nav-upload" class="nav-link" onclick="showView('view-upload')">02. Upload Documents</button>
+        <button id="nav-report" class="nav-link" onclick="showView('view-report')" disabled>03. Audit Report</button>
+      </nav>
+    </div>
+  </header>
+
+  <section id="view-home" class="view active">
+    <div class="hero">
+      <span class="tag">ICC UCP 600 CROSS-DOCUMENT VERIFICATION</span>
+      <h1>Autonomous Trade Finance<br />Document Audit Engine</h1>
+      <p class="lead">
+        Verify Commercial Invoices, Bills of Lading, Packing Lists, and Certificates of Origin
+        against trade compliance rules in seconds—with SHA-256 provenance and inline human review.
+      </p>
+      <div class="hero-cta">
+        <button class="btn btn-white" onclick="showView('view-upload')">Start Audit &rarr;</button>
+      </div>
+
+      <div class="features-grid">
+        <div class="feature-card">
+          <span class="tag">01 · DUAL-MODE EXTRACTION</span>
+          <h3>Florence-2 / PyMuPDF Parser</h3>
+          <p>Dual-mode pipeline supporting Florence-2 + LoRA on GPU with automatic 3-pass PyMuPDF table/text fallback and normalization.</p>
+        </div>
+        <div class="feature-card">
+          <span class="tag">02 · YAML UCP 600 ENGINE</span>
+          <h3>8-Rule Compliance Check</h3>
+          <p>Externalized YAML rules cross-checking HS codes, weights, dates, ports, origin, credit limits, and party alignment (Qwen2.5-3B / Deterministic).</p>
+        </div>
+        <div class="feature-card">
+          <span class="tag">03 · PROVENANCE</span>
+          <h3>7-Table SQLite &amp; PDF Report</h3>
+          <p>SHA-256 document hashing, inline human override with instant re-audit, auditor sign-off, and ReportLab PDF certificate export.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-upload" class="view">
+    <div class="page-wrap">
+      <div class="page-head">
+        <div>
+          <span class="tag">STEP 02 · DOCUMENT INGESTION</span>
+          <h2>Upload 4-Document Trade Bundle</h2>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="showView('view-home')">&larr; Back</button>
+      </div>
+
+      <form id="bundle-form" class="panel">
+        <div class="upload-grid">
+          <label class="dropzone" for="file-ci">
+            <span class="tag">CI</span>
+            <strong>Commercial Invoice</strong>
+            <span class="file-label" id="name-ci">Select PDF file...</span>
+            <input id="file-ci" name="ci" type="file" accept=".pdf" required />
+          </label>
+          <label class="dropzone" for="file-bl">
+            <span class="tag">BL</span>
+            <strong>Bill of Lading</strong>
+            <span class="file-label" id="name-bl">Select PDF file...</span>
+            <input id="file-bl" name="bl" type="file" accept=".pdf" required />
+          </label>
+          <label class="dropzone" for="file-pl">
+            <span class="tag">PL</span>
+            <strong>Packing List</strong>
+            <span class="file-label" id="name-pl">Select PDF file...</span>
+            <input id="file-pl" name="pl" type="file" accept=".pdf" required />
+          </label>
+          <label class="dropzone" for="file-coo">
+            <span class="tag">COO</span>
+            <strong>Certificate of Origin</strong>
+            <span class="file-label" id="name-coo">Select PDF file...</span>
+            <input id="file-coo" name="coo" type="file" accept=".pdf" required />
+          </label>
+        </div>
+
+        <details class="lc-box">
+          <summary>Optional: Letter of Credit (LC) Terms (Enables Rules R4, R5 &amp; R7)</summary>
+          <div class="lc-grid">
+            <label>LC Number <input type="text" id="lc-number" placeholder="LC-2026-0091" /></label>
+            <label>Latest Shipment Date <input type="date" id="lc-date" /></label>
+            <label>Required Port of Loading <input type="text" id="lc-port" placeholder="Shenzhen, China" /></label>
+            <label>Required Country of Origin <input type="text" id="lc-origin" placeholder="China" /></label>
+            <label>Max Credit Amount <input type="number" step="0.01" id="lc-amount" placeholder="50000" /></label>
+            <label>Currency <input type="text" id="lc-currency" placeholder="USD" maxlength="3" /></label>
+          </div>
+        </details>
+
+        <div class="form-footer">
+          <button type="submit" id="run-btn" class="btn btn-white">Run Compliance Audit &rarr;</button>
+          <span id="form-error" class="error-msg"></span>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section id="view-report" class="view">
+    <div class="page-wrap">
+      <div class="page-head">
+        <div>
+          <span class="tag" id="report-bundle-tag">BUNDLE REPORT</span>
+          <h2>Cross-Document Audit Report</h2>
+          <p class="meta-line" id="telemetry-line"></p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-outline btn-sm" onclick="showView('view-upload')">New Upload</button>
+          <a id="download-pdf-btn" class="btn btn-white btn-sm" href="#" target="_blank">Download PDF Certificate</a>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <span class="kpi-title">WORKFLOW STATUS</span>
+          <span class="kpi-val" id="kpi-status">—</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-title">CRITICAL DISCREPANCIES</span>
+          <span class="kpi-val" id="kpi-critical">0</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-title">WARNINGS / MISSING</span>
+          <span class="kpi-val" id="kpi-warnings">0</span>
+        </div>
+        <div class="kpi-box">
+          <span class="kpi-title">RULES EVALUATED</span>
+          <span class="kpi-val" id="kpi-rules">8 / 8</span>
+        </div>
+      </div>
+
+      <div class="subtabs">
+        <button class="subtab active" data-panel="panel-matrix">Verification Matrix &amp; Findings</button>
+        <button class="subtab" data-panel="panel-fields">Edit Extracted Fields</button>
+        <button class="subtab" data-panel="panel-sha">SHA-256 Provenance</button>
+      </div>
+
+      <div id="panel-matrix" class="subpanel active">
+        <div class="panel table-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>Rule &amp; Field</th>
+                <th>Commercial Invoice</th>
+                <th>Bill of Lading</th>
+                <th>Packing List</th>
+                <th>Certificate of Origin</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="matrix-body"></tbody>
+          </table>
+        </div>
+
+        <h3 class="block-heading">Flagged Discrepancies &amp; Auditor Sign-Off</h3>
+        <div id="findings-container" class="stack"></div>
+      </div>
+
+      <div id="panel-fields" class="subpanel">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3>Extracted Document Fields</h3>
+              <p class="muted">Edit any value, click Save, then click Re-Run Audit to update compliance results immediately.</p>
+            </div>
+            <button id="reaudit-btn" class="btn btn-white btn-sm">Re-Run Audit</button>
+          </div>
+          <div id="fields-editor" class="fields-grid"></div>
+        </div>
+      </div>
+
+      <div id="panel-sha" class="subpanel">
+        <div class="panel">
+          <h3>Cryptographic Document Hashes (SHA-256)</h3>
+          <div id="provenance-list" class="stack" style="margin-top:14px;"></div>
+          <p class="footnote">
+            Automated preliminary compliance check for operational review. Does not replace mandatory sign-off by an authorized trade-finance officer under ICC UCP 600.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

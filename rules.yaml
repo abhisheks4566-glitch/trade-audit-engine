@@ -1,0 +1,46 @@
+# ICC UCP 600 Cross-Document Audit Configuration
+version: "2.0"
+
+rules:
+  R1_hs_code:
+    name: "HS Commodity Code"
+    strict_digits_only: true
+    severity: "CRITICAL"
+
+  R2_gross_weight:
+    name: "Gross Weight"
+    tolerance_percent: 2.0
+    severity: "CRITICAL"
+
+  R3_net_vs_gross:
+    name: "Net vs. Gross Weight"
+    severity: "WARNING"
+
+  R4_shipment_date:
+    name: "Shipped / Issue Date"
+    severity: "CRITICAL"
+
+  R5_port_of_loading:
+    name: "Port of Loading"
+    severity: "CRITICAL"
+
+  R6_country_of_origin:
+    name: "Country of Origin"
+    severity: "CRITICAL"
+
+  R7_invoice_total:
+    name: "Invoice Total"
+    severity: "CRITICAL"
+
+  R8_parties_and_goods:
+    name: "Exporter / Parties & Goods"
+    min_similarity: 0.80
+    severity: "WARNING"
+
+dual_mode:
+  # Set ENABLE_FLORENCE2=true when GPU + Florence-2-base LoRA weights are installed
+  florence2_model: "microsoft/Florence-2-base"
+  # Set ENABLE_OLLAMA=true when local Ollama server is running Qwen2.5-3B
+  ollama_url: "http://127.0.0.1:11434/api/generate"
+  ollama_model: "qwen2.5:3b"
+  ollama_timeout_seconds: 5
